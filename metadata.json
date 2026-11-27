@@ -1,6 +1,8 @@
 {
-  "name": "EstatePro",
-  "description": "Luxury real estate agency and property marketplace for Pakistan, UAE, UK, and international markets.",
+  "name": "MediCare Pro",
+  "description": "International Clinic & Dental Center platform for doctor profiles, medical services, real-time appointment booking, patient portal, and clinic management across Pakistan, UAE, UK, and USA.",
   "requestFramePermissions": [],
-  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }

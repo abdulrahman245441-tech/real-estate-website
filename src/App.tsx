@@ -1,151 +1,89 @@
-import { APIProvider } from '@vis.gl/react-google-maps';
-import { useCallback, useEffect, useState } from 'react';
-import { AuthModal } from './components/AuthModal.tsx';
-import { CompareModal } from './components/CompareModal.tsx';
+import React, { useEffect, useState } from 'react';
+import { AlertTriangle } from 'lucide-react';
 import { Footer } from './components/Footer.tsx';
 import { Navbar } from './components/Navbar.tsx';
-import { AppProvider } from './context/AppContext.tsx';
+import { WhatsAppWidget } from './components/WhatsAppWidget.tsx';
+import { ClinicProvider, useClinic } from './context/ClinicContext.tsx';
 import { AboutPage } from './pages/AboutPage.tsx';
-import { AdminDashboard } from './pages/AdminDashboard.tsx';
-import { AgentDashboard } from './pages/AgentDashboard.tsx';
-import { AgentsPage } from './pages/AgentsPage.tsx';
+import { AdminDashboardPage } from './pages/AdminDashboardPage.tsx';
+import { AppointmentBookingPage } from './pages/AppointmentBookingPage.tsx';
 import { ContactPage } from './pages/ContactPage.tsx';
+import { DoctorsPage } from './pages/DoctorsPage.tsx';
 import { HomePage } from './pages/HomePage.tsx';
-import { ListingsPage } from './pages/ListingsPage.tsx';
-import { ProjectsPage } from './pages/ProjectsPage.tsx';
-import { PropertyDetailsPage } from './pages/PropertyDetailsPage.tsx';
-import { UserDashboard } from './pages/UserDashboard.tsx';
-import type { Property, UserRole } from './types.ts';
+import { PatientPortalPage } from './pages/PatientPortalPage.tsx';
+import { ServicesPage } from './pages/ServicesPage.tsx';
 
-function EstateProRouter() {
-  const [currentPath, setCurrentPath] = useState<string>(() => {
-    return `${window.location.pathname}${window.location.search}` || '/';
-  });
+const AppShell: React.FC = () => {
+  const { route, bootstrapError, refreshBootstrap } = useClinic();
+  const [quotaExceeded, setQuotaExceeded] = useState(false);
 
   useEffect(() => {
-    const onPop = () => {
-      setCurrentPath(`${window.location.pathname}${window.location.search}` || '/');
-    };
-    window.addEventListener('popstate', onPop);
-    return () => window.removeEventListener('popstate', onPop);
+    const onQuota = () => setQuotaExceeded(true);
+    window.addEventListener('gmp-quota-exceeded', onQuota);
+    return () => window.removeEventListener('gmp-quota-exceeded', onQuota);
   }, []);
-
-  const navigate = useCallback((path: string) => {
-    if (path !== `${window.location.pathname}${window.location.search}`) {
-      window.history.pushState({}, '', path);
-    }
-    setCurrentPath(path);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, []);
-
-  const handleSelectProperty = useCallback(
-    (property: Property) => {
-      navigate(`/property/${property.id}`);
-    },
-    [navigate]
-  );
-
-  const handleAuthRedirect = useCallback(
-    (role: UserRole) => {
-      if (role === 'admin' && currentPath.startsWith('/dashboard')) {
-        navigate('/dashboard/admin');
-      } else if (role === 'agent' && currentPath.startsWith('/dashboard')) {
-        navigate('/dashboard/agent');
-      }
-    },
-    [currentPath, navigate]
-  );
-
-  const [pathname, queryString = ''] = currentPath.split('?');
 
   const renderPage = () => {
-    if (pathname === '/' || pathname === '') {
-      return <HomePage onNavigate={navigate} onSelectProperty={handleSelectProperty} />;
+    switch (route) {
+      case '/about':
+        return <AboutPage />;
+      case '/doctors':
+        return <DoctorsPage />;
+      case '/services':
+        return <ServicesPage />;
+      case '/appointments':
+        return <AppointmentBookingPage />;
+      case '/contact':
+        return <ContactPage quotaExceeded={quotaExceeded} />;
+      case '/portal':
+        return <PatientPortalPage />;
+      case '/admin':
+        return <AdminDashboardPage />;
+      case '/':
+      default:
+        return <HomePage quotaExceeded={quotaExceeded} />;
     }
-    if (pathname.startsWith('/listings')) {
-      return <ListingsPage queryString={queryString} onSelectProperty={handleSelectProperty} />;
-    }
-    if (pathname.startsWith('/property/')) {
-      const id = pathname.replace('/property/', '').split('/')[0];
-      return (
-        <PropertyDetailsPage
-          propertyId={id}
-          onBack={() => navigate('/listings')}
-          onSelectProperty={handleSelectProperty}
-        />
-      );
-    }
-    if (pathname.startsWith('/projects')) {
-      return <ProjectsPage />;
-    }
-    if (pathname.startsWith('/agents')) {
-      return <AgentsPage />;
-    }
-    if (pathname.startsWith('/about')) {
-      return <AboutPage onNavigate={navigate} />;
-    }
-    if (pathname.startsWith('/contact')) {
-      return <ContactPage />;
-    }
-    if (pathname.startsWith('/dashboard/admin')) {
-      return <AdminDashboard onNavigate={navigate} onSelectProperty={handleSelectProperty} />;
-    }
-    if (pathname.startsWith('/dashboard/agent')) {
-      return <AgentDashboard onNavigate={navigate} onSelectProperty={handleSelectProperty} />;
-    }
-    if (pathname.startsWith('/dashboard/user')) {
-      return <UserDashboard onSelectProperty={handleSelectProperty} onNavigate={navigate} />;
-    }
-    return <HomePage onNavigate={navigate} onSelectProperty={handleSelectProperty} />;
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-slate-50 text-slate-900">
-      <Navbar currentPath={currentPath} onNavigate={navigate} />
-      <main className="flex-1">{renderPage()}</main>
-      <Footer onNavigate={navigate} />
-      <AuthModal onSuccessRedirect={handleAuthRedirect} />
-      <CompareModal onSelectProperty={handleSelectProperty} />
-    </div>
-  );
-}
-
-export default function App() {
-  const [mapsQuotaExceeded, setMapsQuotaExceeded] = useState(false);
-
-  useEffect(() => {
-    const handler = () => setMapsQuotaExceeded(true);
-    window.addEventListener('gmp-quota-exceeded', handler);
-    return () => window.removeEventListener('gmp-quota-exceeded', handler);
-  }, []);
-
-  const mapsApiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '';
-
-  return (
-    <AppProvider>
-      {mapsQuotaExceeded && (
-        <div className="bg-amber-50 border-b border-amber-200 text-amber-900 px-4 py-2.5 text-xs md:text-sm text-center sticky top-0 z-50 shadow-sm">
-          <span>
-            Google Maps Platform quota reached. If you are the app owner, visit{' '}
-            <a
-              href="https://developers.google.com/maps/ai/ai-studio?utm_campaign=gmp_mcp_codeassist_v1_aistudio#quota_exceeded_errors"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="underline font-semibold text-amber-950 hover:text-amber-800"
-            >
-              maps developer site
-            </a>{' '}
-            for instructions to update your account.
-          </span>
+    <div className="flex min-h-screen flex-col bg-white text-slate-900">
+      {quotaExceeded && (
+        <div className="border-b border-amber-300 bg-amber-50 px-4 py-2 text-center text-xs text-amber-900">
+          Interactive map preview limit reached for this demo key — clinic location coordinates and
+          direct Google Maps links remain available below.
         </div>
       )}
-      {mapsApiKey ? (
-        <APIProvider apiKey={mapsApiKey} libraries={['marker']} language="en" region="PK">
-          <EstateProRouter />
-        </APIProvider>
-      ) : (
-        <EstateProRouter />
+
+      <Navbar />
+
+      {bootstrapError && (
+        <div className="mx-auto mt-4 flex w-full max-w-7xl items-center justify-between gap-4 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-800">
+          <div className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" />
+            <span>{bootstrapError}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => refreshBootstrap()}
+            className="rounded-lg bg-rose-700 px-3 py-1.5 font-semibold text-white"
+          >
+            Retry
+          </button>
+        </div>
       )}
-    </AppProvider>
+
+      <main className="flex-1">{renderPage()}</main>
+
+      <Footer />
+      <WhatsAppWidget />
+    </div>
+  );
+};
+
+export default function App() {
+  return (
+    <ClinicProvider>
+      <AppShell />
+    </ClinicProvider>
   );
 }

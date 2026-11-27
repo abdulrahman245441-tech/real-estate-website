@@ -1,555 +1,787 @@
-import { ArrowRight, Building, CheckCircle2, Compass, Globe, Search, ShieldCheck } from 'lucide-react';
 import React, { useState } from 'react';
-import { PropertyCard } from '../components/PropertyCard.tsx';
-import { useApp } from '../context/AppContext.tsx';
-import { formatPrice, PROPERTY_IMAGES, TESTIMONIALS } from '../data/seedData.ts';
-import type { CurrencyCode, Property } from '../types.ts';
+import {
+  ArrowRight,
+  Award,
+  CalendarCheck,
+  CheckCircle2,
+  ChevronDown,
+  Clock,
+  HeartPulse,
+  Mail,
+  MessageCircle,
+  PhoneCall,
+  Shield,
+  Sparkles,
+  Star,
+  Stethoscope,
+  Video,
+} from 'lucide-react';
+import { ClinicImage } from '../components/ClinicImage.tsx';
+import { ClinicMap } from '../components/ClinicMap.tsx';
+import { buildWhatsAppUrl } from '../components/WhatsAppWidget.tsx';
+import { useClinic } from '../context/ClinicContext.tsx';
+import { CLINIC_IMAGES, formatFee } from '../data/markets.ts';
 
 interface HomePageProps {
-  onNavigate: (path: string) => void;
-  onSelectProperty: (property: Property) => void;
+  quotaExceeded: boolean;
 }
 
-export function HomePage({ onNavigate, onSelectProperty }: HomePageProps) {
-  const { properties, agents, projects, locations, categories, currency, setCurrency, loadingMarket } = useApp();
+const FAQS = [
+  {
+    q: 'How do I book an in-person or online consultation?',
+    a: 'Choose Book an Appointment, select your preferred specialist, medical service, date, and an open time slot, and submit your contact details. Slots update in real time to prevent double bookings.',
+  },
+  {
+    q: 'Are online video consultations available across Pakistan, UAE, UK, and USA?',
+    a: 'Yes. Every specialist profile supports both In-person clinic visits and Online Consultation sessions, with scheduling configured to your active regional timezone.',
+  },
+  {
+    q: 'Can I contact the clinic desk or a doctor on WhatsApp before booking?',
+    a: 'Yes. Click any WhatsApp Consultation button across doctor cards, the contact section, or the floating WhatsApp widget to send a pre-filled inquiry directly.',
+  },
+  {
+    q: 'How do I reschedule or request cancellation for an upcoming booking?',
+    a: 'Sign in to the Patient Portal with your Google account to view your upcoming appointments and submit a cancellation request directly to our clinic coordinators.',
+  },
+];
 
-  const [purpose, setPurpose] = useState<'For Sale' | 'For Rent'>('For Sale');
-  const [city, setCity] = useState('All');
-  const [category, setCategory] = useState('All');
-  const [maxPrice, setMaxPrice] = useState('');
-  const [bedrooms, setBedrooms] = useState('');
-  const [areaQuery, setAreaQuery] = useState('');
+export const HomePage: React.FC<HomePageProps> = ({ quotaExceeded }) => {
+  const { navigate, settings, doctors, services, reviews } = useClinic();
+  const [openFaq, setOpenFaq] = useState<number | null>(0);
+  const [newsletterEmail, setNewsletterEmail] = useState('');
+  const [newsletterState, setNewsletterState] = useState<'idle' | 'submitting' | 'done' | 'error'>('idle');
+  const [newsletterMsg, setNewsletterMsg] = useState('');
 
-  const featuredProperties = properties.filter((p) => p.featured).slice(0, 6);
-  const latestProperties = properties.slice(0, 3);
-  const luxuryProperties = properties.filter((p) => p.luxury).slice(0, 3);
+  // Review submission modal/panel
+  const [showReviewForm, setShowReviewForm] = useState(false);
+  const [revName, setRevName] = useState('');
+  const [revLocation, setRevLocation] = useState('');
+  const [revService, setRevService] = useState('General Consultation');
+  const [revRating, setRevRating] = useState(5);
+  const [revComment, setRevComment] = useState('');
+  const [revStatus, setRevStatus] = useState<'idle' | 'submitting' | 'submitted' | 'error'>('idle');
+  const [revError, setRevError] = useState('');
 
-  const handleSearch = (e: React.FormEvent) => {
+  const featuredDoctors = doctors.filter((d) => d.featured).slice(0, 4);
+  const featuredServices = services.filter((s) => s.featured).slice(0, 6);
+
+  const currencySymbol = settings?.currencySymbol || '$';
+  const exchangeRate = settings?.exchangeRateFromUsd || '1';
+
+  const handleNewsletter = async (e: React.FormEvent) => {
     e.preventDefault();
-    const params = new URLSearchParams();
-    params.set('purpose', purpose);
-    if (city !== 'All') params.set('city', city);
-    if (category !== 'All') params.set('category', category);
-    if (maxPrice) params.set('maxPrice', maxPrice);
-    if (bedrooms) params.set('bedrooms', bedrooms);
-    if (areaQuery.trim()) params.set('area', areaQuery.trim());
-    onNavigate(`/listings?${params.toString()}`);
+    setNewsletterState('submitting');
+    setNewsletterMsg('');
+    try {
+      const res = await fetch('/api/newsletter', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ email: newsletterEmail }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Subscription failed.');
+      setNewsletterState('done');
+      setNewsletterMsg(
+        data.alreadyExists
+          ? 'You are already subscribed to MediCare Pro health updates.'
+          : 'Subscribed! Thank you for joining MediCare Pro clinic updates.'
+      );
+      setNewsletterEmail('');
+    } catch (err: any) {
+      setNewsletterState('error');
+      setNewsletterMsg(err?.message || 'Could not subscribe at this moment.');
+    }
+  };
+
+  const handleReviewSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setRevStatus('submitting');
+    setRevError('');
+    try {
+      const res = await fetch('/api/reviews', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          patientName: revName,
+          patientLocation: revLocation,
+          serviceName: revService,
+          rating: revRating,
+          comment: revComment,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Could not submit feedback.');
+      setRevStatus('submitted');
+      setRevName('');
+      setRevLocation('');
+      setRevComment('');
+    } catch (err: any) {
+      setRevStatus('error');
+      setRevError(err?.message || 'Submission failed.');
+    }
   };
 
   return (
-    <div>
-      {/* Hero Section */}
-      <section className="relative bg-[#0B192C] text-white overflow-hidden">
-        <div className="absolute inset-0">
-          <img
-            src={PROPERTY_IMAGES.hero}
-            alt="Luxury modern residence at twilight"
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover"
-          />
-          <div className="absolute inset-0 bg-gradient-to-t from-[#0B192C]/95 via-[#0B192C]/65 to-[#0B192C]/45" />
-        </div>
-
-        <div className="relative max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 pb-20 lg:pt-28 lg:pb-24">
-          <div className="max-w-3xl">
-            <p className="text-xs font-semibold tracking-widest uppercase text-[#D8B44C]">
-              Pakistan · UAE · United Kingdom · International Advisory
+    <div className="bg-white">
+      {/* 1. Hero Section */}
+      <section className="relative overflow-hidden bg-[#0B1F3A] text-white">
+        <div className="mx-auto grid max-w-7xl items-center gap-10 px-4 py-16 sm:px-6 lg:grid-cols-12 lg:px-8 lg:py-24">
+          <div className="lg:col-span-6">
+            <p className="text-xs font-semibold tracking-[0.2em] text-teal-300 uppercase">
+              International Medical &amp; Dental Center · {settings?.city || 'Dubai'}
             </p>
-            <h1 className="mt-3 font-serif text-4xl sm:text-5xl lg:text-[56px] font-bold leading-[1.1] tracking-tight text-balance">
-              Find Your Dream Property With EstatePro
+            <h1 className="mt-4 font-serif text-4xl leading-tight font-semibold tracking-tight text-white sm:text-5xl lg:text-[3.4rem]">
+              Your Health, <span className="text-teal-300 italic">Our Priority</span>
             </h1>
-            <p className="mt-5 text-base sm:text-lg text-slate-200 leading-relaxed max-w-2xl">
-              Curated luxury residences, prime commercial plazas, high-yield development projects, and verified investment plots across Pakistan and global corridors.
+            <p className="mt-5 max-w-xl text-lg leading-relaxed text-slate-200">
+              Professional Healthcare Services You Can Trust. Experience personalized outpatient
+              medicine, modern cosmetic and restorative dentistry, and same-day diagnostics in a
+              calm clinical environment.
             </p>
-          </div>
 
-          {/* Search Bar & Currency Switcher */}
-          <div className="mt-10 bg-white text-slate-900 rounded-xl shadow-2xl border border-slate-200 p-4 sm:p-6">
-            <div className="flex flex-wrap items-center justify-between gap-4 pb-4 border-b border-slate-100">
-              <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
-                {(['For Sale', 'For Rent'] as const).map((item) => (
-                  <button
-                    key={item}
-                    type="button"
-                    onClick={() => setPurpose(item)}
-                    className={`px-4 py-1.5 text-xs font-semibold rounded-md transition-colors cursor-pointer whitespace-nowrap ${
-                      purpose === item ? 'bg-[#0B192C] text-white' : 'text-slate-600 hover:text-[#0B192C]'
-                    }`}
-                  >
-                    {item === 'For Sale' ? 'Buy Property' : 'Rent Property'}
-                  </button>
-                ))}
-              </div>
-
-              <div className="flex items-center gap-2 text-xs">
-                <span className="text-slate-500 font-medium">Display Currency:</span>
-                <div className="flex items-center gap-1 bg-slate-100 p-1 rounded-md">
-                  {(['PKR', 'AED', 'GBP', 'USD'] as CurrencyCode[]).map((code) => (
-                    <button
-                      key={code}
-                      type="button"
-                      onClick={() => setCurrency(code)}
-                      className={`px-2.5 py-1 rounded text-xs font-semibold cursor-pointer transition-colors ${
-                        currency === code ? 'bg-white text-[#0B192C] shadow-xs' : 'text-slate-600 hover:text-[#0B192C]'
-                      }`}
-                    >
-                      {code}
-                    </button>
-                  ))}
-                </div>
-              </div>
+            <div className="mt-8 flex flex-wrap items-center gap-3.5">
+              <button
+                type="button"
+                onClick={() => navigate('/appointments')}
+                className="inline-flex items-center gap-2 rounded-lg bg-[#0D9488] px-6 py-3.5 text-sm font-semibold text-white shadow-lg shadow-teal-950/30 transition hover:bg-teal-500"
+              >
+                <CalendarCheck className="h-4 w-4" />
+                <span>Book an Appointment</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => navigate('/services')}
+                className="inline-flex items-center gap-2 rounded-lg border border-white/25 bg-white/5 px-6 py-3.5 text-sm font-semibold text-white transition hover:bg-white/15"
+              >
+                <span>Explore Our Services</span>
+                <ArrowRight className="h-4 w-4" />
+              </button>
             </div>
 
-            <form onSubmit={handleSearch} className="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+            <div className="mt-10 grid grid-cols-3 gap-6 border-t border-white/15 pt-7">
               <div>
-                <label className="block text-[11px] font-semibold text-slate-500 mb-1">City</label>
-                <select
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-[#0B192C]"
-                >
-                  <option value="All">All Cities</option>
-                  <option value="Lahore">Lahore</option>
-                  <option value="Karachi">Karachi</option>
-                  <option value="Islamabad">Islamabad</option>
-                  <option value="Dubai">Dubai</option>
-                </select>
+                <p className="font-mono text-2xl font-semibold text-teal-300 tabular-nums">
+                  {doctors.length || 6}
+                </p>
+                <p className="mt-1 text-xs text-slate-300">Specialist Departments</p>
               </div>
-
               <div>
-                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Area / Location</label>
-                <input
-                  type="text"
-                  value={areaQuery}
-                  onChange={(e) => setAreaQuery(e.target.value)}
-                  placeholder="DHA, Gulberg, F-10..."
-                  className="w-full rounded-md border border-slate-300 px-3 py-2.5 text-sm focus:outline-none focus:border-[#0B192C]"
+                <p className="font-mono text-2xl font-semibold text-teal-300 tabular-nums">
+                  {services.length || 10}
+                </p>
+                <p className="mt-1 text-xs text-slate-300">Medical &amp; Dental Care</p>
+              </div>
+              <div>
+                <p className="font-mono text-2xl font-semibold text-teal-300 tabular-nums">
+                  4 Markets
+                </p>
+                <p className="mt-1 text-xs text-slate-300">PK · UAE · UK · USA</p>
+              </div>
+            </div>
+          </div>
+
+          <div className="lg:col-span-6">
+            <div className="relative overflow-hidden rounded-2xl border border-white/15 bg-slate-900 shadow-2xl">
+              <div className="aspect-[16/10] w-full">
+                <ClinicImage
+                  src={CLINIC_IMAGES.hero}
+                  alt="MediCare Pro international private clinic and dental lobby"
+                  className="h-full w-full object-cover"
                 />
               </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Property Type</label>
-                <select
-                  value={category}
-                  onChange={(e) => setCategory(e.target.value)}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-[#0B192C]"
-                >
-                  <option value="All">All Types</option>
-                  {categories.map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
+              <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/10 bg-[#0B1F3A]/90 px-5 py-3.5 text-xs text-slate-200 backdrop-blur">
+                <span className="inline-flex items-center gap-2">
+                  <Video className="h-4 w-4 text-teal-400" />
+                  <span>In-Person Suites &amp; Online Telehealth Available</span>
+                </span>
+                <span className="font-mono text-teal-300 tabular-nums">
+                  {settings?.timezone || 'Asia/Dubai (GMT+4)'}
+                </span>
               </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Max Price (PKR)</label>
-                <select
-                  value={maxPrice}
-                  onChange={(e) => setMaxPrice(e.target.value)}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-[#0B192C]"
-                >
-                  <option value="">Any Budget</option>
-                  <option value="1500000">Up to 15 Lakh</option>
-                  <option value="50000000">Up to 5 Crore</option>
-                  <option value="120000000">Up to 12 Crore</option>
-                  <option value="200000000">Up to 20 Crore</option>
-                  <option value="500000000">Up to 50 Crore</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="block text-[11px] font-semibold text-slate-500 mb-1">Bedrooms</label>
-                <select
-                  value={bedrooms}
-                  onChange={(e) => setBedrooms(e.target.value)}
-                  className="w-full rounded-md border border-slate-300 px-3 py-2.5 text-sm bg-white focus:outline-none focus:border-[#0B192C]"
-                >
-                  <option value="">Any</option>
-                  <option value="2">2+ Bedrooms</option>
-                  <option value="3">3+ Bedrooms</option>
-                  <option value="4">4+ Bedrooms</option>
-                  <option value="5">5+ Bedrooms</option>
-                </select>
-              </div>
-
-              <div className="flex items-end">
-                <button
-                  type="submit"
-                  className="w-full py-2.5 px-4 bg-[#0B192C] hover:bg-[#14274E] text-white text-sm font-semibold rounded-md flex items-center justify-center gap-2 transition-colors cursor-pointer min-h-[42px]"
-                >
-                  <Search className="w-4 h-4 text-[#C59B27]" />
-                  <span>Search</span>
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      </section>
-
-      {/* Key Metrics Strip */}
-      <section className="bg-white border-b border-slate-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 grid grid-cols-2 lg:grid-cols-4 gap-6">
-          <div>
-            <p className="font-serif text-2xl sm:text-3xl font-bold text-[#0B192C] tabular-nums">$1.4B+</p>
-            <p className="text-xs text-slate-500 mt-1">Residential &amp; commercial advisory volume since 2014</p>
-          </div>
-          <div>
-            <p className="font-serif text-2xl sm:text-3xl font-bold text-[#0B192C] tabular-nums">12–21 Days</p>
-            <p className="text-xs text-slate-500 mt-1">Average closing timeline for verified DHA &amp; CDA titles</p>
-          </div>
-          <div>
-            <p className="font-serif text-2xl sm:text-3xl font-bold text-[#0B192C] tabular-nums">4 Corridors</p>
-            <p className="text-xs text-slate-500 mt-1">Active desks in Pakistan, UAE, UK, and international hubs</p>
-          </div>
-          <div>
-            <p className="font-serif text-2xl sm:text-3xl font-bold text-[#0B192C] tabular-nums">100%</p>
-            <p className="text-xs text-slate-500 mt-1">Physical inspection &amp; allotment verification protocol</p>
-          </div>
-        </div>
-      </section>
-
-      {/* Featured Properties */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-[#A67F17]">Curated Portfolio</p>
-            <h2 className="mt-1 font-serif text-3xl font-bold text-[#0B192C]">Featured Properties</h2>
-            <p className="mt-2 text-sm text-slate-600 max-w-xl">
-              Hand-selected residences, commercial assets, and estates. Sample listings are clearly marked as Demo Listings.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('/listings')}
-            className="inline-flex items-center gap-2 text-sm font-semibold text-[#0B192C] hover:text-[#A67F17] whitespace-nowrap cursor-pointer"
-          >
-            Browse all listings <ArrowRight className="w-4 h-4" />
-          </button>
-        </div>
-
-        {loadingMarket ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
-            {[1, 2, 3].map((n) => (
-              <div key={n} className="h-[400px] rounded-xl bg-slate-200 animate-pulse" />
-            ))}
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-7">
-            {featuredProperties.map((prop) => (
-              <PropertyCard key={prop.id} property={prop} onSelect={onSelectProperty} />
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* Popular Locations */}
-      <section className="bg-white border-y border-slate-200 py-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-widest text-[#A67F17]">Prime Markets</p>
-              <h2 className="mt-1 font-serif text-3xl font-bold text-[#0B192C]">Popular Locations</h2>
             </div>
-            <p className="text-sm text-slate-600">Select a city corridor to filter verified opportunities.</p>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-            {locations.map((loc) => (
-              <button
-                key={loc.id}
-                type="button"
-                onClick={() => onNavigate(`/listings?city=${encodeURIComponent(loc.city)}`)}
-                className="group text-left rounded-xl overflow-hidden border border-slate-200 bg-slate-50 hover:shadow-md transition-all cursor-pointer"
-              >
-                <div className="aspect-[4/3] overflow-hidden relative bg-slate-200">
-                  <img
-                    src={loc.image}
-                    alt={`${loc.city}, ${loc.country}`}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-105"
-                  />
-                  <div className="absolute inset-0 bg-gradient-to-t from-black/65 via-black/15 to-transparent" />
-                  <div className="absolute bottom-3 left-4 right-4 text-white">
-                    <p className="text-xs font-medium text-[#D8B44C]">{loc.country}</p>
-                    <h3 className="font-serif text-xl font-bold">{loc.city}</h3>
-                  </div>
-                </div>
-                <div className="p-4">
-                  <p className="text-xs font-medium text-[#0B192C]">{loc.areaCountLabel}</p>
-                  <p className="text-xs text-slate-500 mt-1 line-clamp-2">{loc.highlights}</p>
-                </div>
-              </button>
-            ))}
           </div>
         </div>
       </section>
 
-      {/* Luxury Residences & Latest Properties */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16 space-y-16">
-        <div>
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-widest text-[#A67F17]">Private Collection</p>
-              <h2 className="mt-1 font-serif text-3xl font-bold text-[#0B192C]">Luxury Estates &amp; Flagship Assets</h2>
+      {/* 2. Emergency Contact Strip */}
+      <section className="border-b border-slate-200 bg-teal-50/70">
+        <div className="mx-auto flex max-w-7xl flex-col items-start justify-between gap-4 px-4 py-5 sm:px-6 md:flex-row md:items-center lg:px-8">
+          <div className="flex items-start gap-3.5">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[#0B1F3A] text-teal-300">
+              <HeartPulse className="h-5 w-5" />
             </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('/listings?sort=price_desc')}
-              className="inline-flex items-center gap-2 text-sm font-semibold text-[#0B192C] hover:text-[#A67F17] cursor-pointer"
-            >
-              View prestige collection <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-7">
-            {luxuryProperties.map((prop) => (
-              <PropertyCard key={prop.id} property={prop} onSelect={onSelectProperty} />
-            ))}
-          </div>
-        </div>
-
-        <div className="pt-8 border-t border-slate-200">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
             <div>
-              <p className="text-xs font-semibold uppercase tracking-widest text-[#A67F17]">Just Listed</p>
-              <h2 className="mt-1 font-serif text-3xl font-bold text-[#0B192C]">Latest Additions</h2>
-            </div>
-            <button
-              type="button"
-              onClick={() => onNavigate('/listings?sort=newest')}
-              className="inline-flex items-center gap-2 text-sm font-semibold text-[#0B192C] hover:text-[#A67F17] cursor-pointer"
-            >
-              View newest listings <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-7">
-            {latestProperties.map((prop) => (
-              <PropertyCard key={prop.id} property={prop} onSelect={onSelectProperty} />
-            ))}
-          </div>
-        </div>
-      </section>
-
-      {/* New Development Projects */}
-      <section className="bg-[#0B192C] text-white py-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
-            <div>
-              <p className="text-xs font-semibold uppercase tracking-widest text-[#D8B44C]">Developer Partnerships</p>
-              <h2 className="mt-1 font-serif text-3xl font-bold">New Development Projects</h2>
-              <p className="mt-2 text-sm text-slate-300 max-w-xl">
-                Direct developer allocations across waterfront towers, executive business centers, and boutique lifestyle malls.
+              <h2 className="text-sm font-bold text-[#0B1F3A]">
+                Urgent Medical &amp; Dental Triage Desk
+              </h2>
+              <p className="text-xs text-slate-600">
+                {settings?.emergencyHours || '24/7 Urgent Medical & Dental Triage Desk'} ·{' '}
+                {settings?.openingHours || 'Mon – Sat · 08:30 AM – 09:00 PM'}
               </p>
             </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-3">
+            <a
+              href={`tel:${(settings?.emergencyPhone || '+97145550911').replace(/\s+/g, '')}`}
+              className="inline-flex items-center gap-2 rounded-lg bg-[#0B1F3A] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#132D4E] tabular-nums"
+            >
+              <PhoneCall className="h-4 w-4 text-teal-300" />
+              <span>Call {settings?.emergencyPhone || '+971 4 555 0911'}</span>
+            </a>
+            <a
+              href={buildWhatsAppUrl(
+                settings?.whatsappNumber || '+971505550190',
+                `Urgent inquiry for ${settings?.clinicName || 'MediCare Pro'} triage desk.`
+              )}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-2 rounded-lg border border-teal-700/25 bg-white px-4 py-2.5 text-xs font-semibold text-teal-800 transition hover:bg-teal-50"
+            >
+              <MessageCircle className="h-4 w-4 text-teal-600" />
+              <span>WhatsApp Urgent Help</span>
+            </a>
+          </div>
+        </div>
+      </section>
+
+      {/* 3. Featured Doctors */}
+      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
+        <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+          <div>
+            <p className="text-xs font-semibold tracking-wider text-teal-700 uppercase">
+              Medical &amp; Dental Specialists · Illustrative Demo Profiles
+            </p>
+            <h2 className="mt-2 font-serif text-3xl font-semibold text-[#0B1F3A] sm:text-4xl">
+              Meet Our Specialist Team
+            </h2>
+            <p className="mt-2 max-w-2xl text-sm text-slate-600">
+              Clearly identified fictional demo practitioner profiles showcasing consultation hours,
+              spoken languages, and real-time slot booking.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => navigate('/doctors')}
+            className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-teal-700 transition hover:text-teal-800"
+          >
+            <span>View All Doctors</span>
+            <ArrowRight className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="mt-10 grid gap-6 sm:grid-cols-2 lg:grid-cols-4">
+          {featuredDoctors.map((doc) => (
+            <article
+              key={doc.id}
+              className="group flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white transition hover:-translate-y-0.5 hover:border-teal-300 hover:shadow-lg"
+            >
+              <div className="aspect-square overflow-hidden bg-slate-100">
+                <ClinicImage
+                  src={doc.imageUrl}
+                  alt={doc.fullName}
+                  className="h-full w-full object-cover object-top transition duration-300 group-hover:scale-[1.03]"
+                />
+              </div>
+              <div className="flex flex-1 flex-col p-5">
+                <p className="text-xs font-semibold text-teal-700">{doc.specialization}</p>
+                <h3 className="mt-1 text-lg font-bold text-[#0B1F3A]">{doc.fullName}</h3>
+                <p className="mt-0.5 text-xs text-slate-500">{doc.qualifications}</p>
+
+                <div className="mt-3 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-slate-600 tabular-nums">
+                  <span>{doc.experienceYears} yrs experience</span>
+                  <span className="text-slate-300">·</span>
+                  <span className="font-semibold text-[#0B1F3A]">
+                    {formatFee(doc.consultationFeeUsd, currencySymbol, exchangeRate)}
+                  </span>
+                </div>
+
+                <p className="mt-2 text-xs text-slate-500">
+                  Languages: {doc.languages.join(' · ')}
+                </p>
+
+                <div className="mt-auto flex items-center gap-2 pt-5">
+                  <button
+                    type="button"
+                    onClick={() => navigate('/appointments', { doctorId: doc.id })}
+                    className="flex-1 rounded-lg bg-[#0B1F3A] px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-[#132D4E]"
+                  >
+                    Book Appointment
+                  </button>
+                  <a
+                    href={buildWhatsAppUrl(
+                      doc.whatsappNumber || settings?.whatsappNumber || '+971505550190',
+                      `Hello, I would like to book an appointment with ${doc.fullName} (${doc.specialization}).`
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    title="Message via WhatsApp"
+                    className="inline-flex items-center justify-center rounded-lg border border-slate-200 p-2.5 text-teal-700 transition hover:border-teal-300 hover:bg-teal-50"
+                  >
+                    <MessageCircle className="h-4 w-4" />
+                  </a>
+                </div>
+              </div>
+            </article>
+          ))}
+        </div>
+      </section>
+
+      {/* 4. Popular Medical Services */}
+      <section className="border-y border-slate-100 bg-slate-50/80 py-16 lg:py-20">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+            <div>
+              <p className="text-xs font-semibold tracking-wider text-teal-700 uppercase">
+                Integrated Outpatient Departments
+              </p>
+              <h2 className="mt-2 font-serif text-3xl font-semibold text-[#0B1F3A] sm:text-4xl">
+                Popular Medical &amp; Dental Services
+              </h2>
+            </div>
             <button
               type="button"
-              onClick={() => onNavigate('/projects')}
-              className="inline-flex items-center gap-2 text-sm font-semibold text-[#D8B44C] hover:text-white cursor-pointer"
+              onClick={() => navigate('/services')}
+              className="inline-flex shrink-0 items-center gap-1.5 text-sm font-semibold text-teal-700 transition hover:text-teal-800"
             >
-              Explore all projects <ArrowRight className="w-4 h-4" />
+              <span>Explore All {services.length || 10} Services</span>
+              <ArrowRight className="h-4 w-4" />
             </button>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-7">
-            {projects.map((proj) => (
-              <div
-                key={proj.id}
-                className="bg-[#14274E]/60 border border-white/10 rounded-xl overflow-hidden flex flex-col"
+          <div className="mt-10 grid gap-6 md:grid-cols-2 lg:grid-cols-3">
+            {featuredServices.map((svc) => (
+              <article
+                key={svc.id}
+                className="flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white transition hover:border-teal-300 hover:shadow-md"
               >
-                <div className="aspect-[16/10] bg-slate-800 overflow-hidden">
-                  <img
-                    src={proj.image}
-                    alt={proj.name}
-                    referrerPolicy="no-referrer"
-                    className="w-full h-full object-cover"
+                <div className="aspect-[4/3] overflow-hidden bg-slate-100">
+                  <ClinicImage
+                    src={svc.imageUrl}
+                    alt={svc.title}
+                    className="h-full w-full object-cover"
                   />
                 </div>
-                <div className="p-6 flex-1 flex flex-col">
-                  <p className="text-xs text-[#D8B44C] font-medium">
-                    {proj.city} · {proj.status} · Handover {proj.completionYear}
+                <div className="flex flex-1 flex-col p-6">
+                  <div className="flex items-center justify-between text-xs text-slate-500">
+                    <span className="font-semibold text-teal-700">{svc.category}</span>
+                    <span className="font-mono tabular-nums">
+                      {svc.durationMinutes} min · From{' '}
+                      {formatFee(svc.startingFeeUsd, currencySymbol, exchangeRate)}
+                    </span>
+                  </div>
+                  <h3 className="mt-2 text-lg font-bold text-[#0B1F3A]">{svc.title}</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-slate-600">
+                    {svc.shortDescription}
                   </p>
-                  <h3 className="mt-2 font-serif text-xl font-bold text-white">{proj.name}</h3>
-                  <p className="mt-1 text-xs text-slate-300">{proj.location}</p>
-                  <p className="mt-3 text-sm text-slate-300 leading-relaxed flex-1">{proj.summary}</p>
-                  <div className="mt-5 pt-4 border-t border-white/10 flex items-center justify-between gap-3">
-                    <div>
-                      <span className="text-[11px] text-slate-400 block">Starting From</span>
-                      <span className="text-sm font-bold text-white tabular-nums">
-                        {formatPrice(proj.startingPricePkr, currency)}
-                      </span>
-                    </div>
+                  {svc.doctorName && (
+                    <p className="mt-3 text-xs text-slate-500">
+                      Lead Clinician: <span className="font-medium text-slate-700">{svc.doctorName}</span>
+                    </p>
+                  )}
+                  <div className="mt-auto pt-5">
                     <button
                       type="button"
-                      onClick={() => onNavigate('/projects')}
-                      className="px-4 py-2 text-xs font-semibold bg-[#C59B27] hover:bg-[#b58c1f] text-[#0B192C] rounded-md cursor-pointer"
+                      onClick={() =>
+                        navigate('/appointments', {
+                          serviceId: svc.id,
+                          doctorId: svc.doctorId ?? undefined,
+                        })
+                      }
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 px-4 py-2.5 text-xs font-semibold text-[#0B1F3A] transition hover:border-teal-600 hover:bg-[#0D9488] hover:text-white"
                     >
-                      Project Brief
+                      <span>Book This Service</span>
+                      <ArrowRight className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </div>
-              </div>
+              </article>
             ))}
           </div>
         </div>
       </section>
 
-      {/* Featured Real Estate Agents */}
-      <section className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-10">
-          <div>
-            <p className="text-xs font-semibold uppercase tracking-widest text-[#A67F17]">Advisory Leadership</p>
-            <h2 className="mt-1 font-serif text-3xl font-bold text-[#0B192C]">Featured Real Estate Advisors</h2>
+      {/* 5. Why Choose Us + Clinic Statistics */}
+      <section className="mx-auto max-w-7xl px-4 py-16 sm:px-6 lg:px-8 lg:py-20">
+        <div className="grid gap-12 lg:grid-cols-12 lg:items-center">
+          <div className="lg:col-span-5">
+            <p className="text-xs font-semibold tracking-wider text-teal-700 uppercase">
+              Why Patients Choose MediCare Pro
+            </p>
+            <h2 className="mt-2 font-serif text-3xl font-semibold text-[#0B1F3A] sm:text-4xl">
+              Clinical Precision With Attentive Care
+            </h2>
+            <p className="mt-4 text-sm leading-relaxed text-slate-600">
+              Built for modern private clinics and multi-specialty dental centers serving patients
+              locally and internationally with clear communication, honest fee transparency, and
+              calm treatment spaces.
+            </p>
+            <div className="mt-6 overflow-hidden rounded-2xl border border-slate-200">
+              <div className="aspect-[4/3]">
+                <ClinicImage
+                  src={CLINIC_IMAGES.aboutSuite}
+                  alt="MediCare Pro private dental and diagnostic examination room"
+                  className="h-full w-full object-cover"
+                />
+              </div>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={() => onNavigate('/agents')}
-            className="inline-flex items-center gap-2 text-sm font-semibold text-[#0B192C] hover:text-[#A67F17] cursor-pointer"
-          >
-            Meet all advisors <ArrowRight className="w-4 h-4" />
-          </button>
+
+          <div className="grid gap-5 sm:grid-cols-2 lg:col-span-7">
+            {[
+              {
+                icon: Shield,
+                title: 'Transparent Care & Fee Clarity',
+                desc: 'Upfront consultation fees displayed in your regional clinic currency with clear treatment plans.',
+              },
+              {
+                icon: CalendarCheck,
+                title: 'Zero-Overlap Slot Booking',
+                desc: 'Live database slot availability prevents double bookings across all in-person and video schedules.',
+              },
+              {
+                icon: Sparkles,
+                title: 'Modern Dental & Diagnostic Tech',
+                desc: 'Digital intraoral scanning, LED whitening suites, 12-lead ECG, and automated lab panels.',
+              },
+              {
+                icon: Award,
+                title: 'Multilingual Patient Support',
+                desc: 'Clinicians and reception coordinators ready to support patients across PK, UAE, UK, and USA.',
+              },
+            ].map((item) => {
+              const Icon = item.icon;
+              return (
+                <div
+                  key={item.title}
+                  className="rounded-2xl border border-slate-200 bg-white p-6 transition hover:border-teal-200"
+                >
+                  <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-teal-50 text-teal-700">
+                    <Icon className="h-5 w-5" />
+                  </div>
+                  <h3 className="mt-4 text-base font-bold text-[#0B1F3A]">{item.title}</h3>
+                  <p className="mt-2 text-sm leading-relaxed text-slate-600">{item.desc}</p>
+                </div>
+              );
+            })}
+          </div>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-7">
-          {agents.slice(0, 3).map((agent) => (
-            <div key={agent.id} className="bg-white rounded-xl border border-slate-200 p-6 flex flex-col">
-              <div className="flex items-center gap-4">
-                <img
-                  src={agent.avatar}
-                  alt={agent.name}
-                  referrerPolicy="no-referrer"
-                  className="w-16 h-16 rounded-full object-cover border border-slate-200 shrink-0"
-                />
-                <div className="min-w-0">
-                  <h3 className="text-base font-bold text-[#0B192C] truncate">{agent.name}</h3>
-                  <p className="text-xs text-[#A67F17] font-medium truncate">{agent.title}</p>
-                  <p className="text-xs text-slate-500 mt-0.5">
-                    {agent.city} · {agent.experienceYears} yrs exp · {agent.dealsClosed} deals
-                  </p>
-                </div>
-              </div>
-              <p className="mt-4 text-sm text-slate-600 leading-relaxed flex-1">{agent.bio}</p>
-              <div className="mt-5 pt-4 border-t border-slate-100 flex items-center gap-3">
-                <a
-                  href={`https://wa.me/${agent.whatsapp}?text=${encodeURIComponent(`Hello ${agent.name}, I would like to discuss a property with EstatePro.`)}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex-1 py-2 px-3 text-center text-xs font-semibold bg-[#0B192C] text-white rounded-md hover:bg-[#14274E] transition-colors"
-                >
-                  WhatsApp
-                </a>
-                <a
-                  href={`tel:${agent.phone}`}
-                  className="flex-1 py-2 px-3 text-center text-xs font-semibold border border-slate-300 text-[#0B192C] rounded-md hover:bg-slate-50 transition-colors"
-                >
-                  Call Advisor
-                </a>
-              </div>
+        {/* Clinic Statistics Bar */}
+        <div className="mt-14 grid gap-6 rounded-2xl bg-[#0B1F3A] p-8 text-white sm:grid-cols-2 lg:grid-cols-4">
+          {[
+            { num: '10+', label: 'Medical & Dental Services' },
+            { num: '15 min', label: 'Average Check-in Wait (Demo Target)' },
+            { num: '4 Regions', label: 'Pakistan · UAE · UK · USA' },
+            { num: '98%', label: 'Illustrative Satisfaction Benchmark' },
+          ].map((stat) => (
+            <div key={stat.label} className="border-white/10 sm:border-r sm:last:border-r-0 sm:pr-4">
+              <p className="font-mono text-3xl font-semibold text-teal-300 tabular-nums">
+                {stat.num}
+              </p>
+              <p className="mt-1 text-xs text-slate-300">{stat.label}</p>
             </div>
           ))}
         </div>
       </section>
 
-      {/* Why Choose Us & Testimonials */}
-      <section className="bg-white border-t border-slate-200 py-16">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 items-start">
-            <div className="lg:col-span-5">
-              <p className="text-xs font-semibold uppercase tracking-widest text-[#A67F17]">Why Choose EstatePro</p>
-              <h2 className="mt-2 font-serif text-3xl font-bold text-[#0B192C] text-balance">
-                Institutional Rigor for Private &amp; Commercial Real Estate
-              </h2>
-              <p className="mt-4 text-sm text-slate-600 leading-relaxed">
-                Whether acquiring a 1 Kanal residence in DHA Lahore, leasing a headquarters floor in Islamabad, or deploying cross-border capital from Dubai or London, our process protects both title and yield.
+      {/* 6. Patient Testimonials */}
+      <section id="testimonials" className="border-y border-slate-100 bg-slate-50/80 py-16 lg:py-20">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="flex flex-col justify-between gap-4 sm:flex-row sm:items-end">
+            <div>
+              <p className="text-xs font-semibold tracking-wider text-teal-700 uppercase">
+                Patient Feedback · Sample &amp; Admin-Approved Reviews
               </p>
+              <h2 className="mt-2 font-serif text-3xl font-semibold text-[#0B1F3A] sm:text-4xl">
+                Patient Testimonials
+              </h2>
+              <p className="mt-2 text-xs text-slate-500">
+                Sample reviews displayed below are illustrative demo entries; newly submitted reviews
+                require clinic admin approval before appearing here.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setShowReviewForm((prev) => !prev);
+                setRevStatus('idle');
+              }}
+              className="shrink-0 rounded-lg border border-[#0B1F3A] px-4 py-2.5 text-xs font-semibold text-[#0B1F3A] transition hover:bg-[#0B1F3A] hover:text-white"
+            >
+              {showReviewForm ? 'Close Review Form' : 'Write a Patient Review'}
+            </button>
+          </div>
 
-              <div className="mt-8 space-y-6">
-                {[
-                  {
-                    num: '01.',
-                    icon: ShieldCheck,
-                    title: 'Verified Title & Allotment Due Diligence',
-                    desc: 'Independent verification of DHA, CDA, Bahria Town, and SBCA records prior to token commitment.',
-                  },
-                  {
-                    num: '02.',
-                    icon: Globe,
-                    title: 'Cross-Border Diaspora Desk',
-                    desc: 'Live video tours, multi-currency valuation in PKR, AED, GBP, and USD, and power-of-attorney coordination.',
-                  },
-                  {
-                    num: '03.',
-                    icon: Building,
-                    title: 'Developer & Commercial Yield Modeling',
-                    desc: 'Transparent rental yield projections and lease-schedule audits for offices, shops, and plazas.',
-                  },
-                  {
-                    num: '04.',
-                    icon: Compass,
-                    title: 'End-to-End Transfer Concierge',
-                    desc: 'Dedicated legal, taxation, and transfer-office representation from initial viewing to possession.',
-                  },
-                ].map((item) => (
-                  <div key={item.num} className="flex gap-4">
-                    <span className="font-mono text-sm font-semibold text-[#A67F17] pt-0.5 shrink-0">{item.num}</span>
-                    <div>
-                      <h3 className="text-sm font-bold text-[#0B192C]">{item.title}</h3>
-                      <p className="mt-1 text-xs text-slate-600 leading-relaxed">{item.desc}</p>
-                    </div>
+          {showReviewForm && (
+            <form
+              onSubmit={handleReviewSubmit}
+              className="mt-8 rounded-2xl border border-teal-200 bg-white p-6 shadow-sm"
+            >
+              <h3 className="text-base font-bold text-[#0B1F3A]">Submit Patient Feedback</h3>
+              <p className="mt-1 text-xs text-slate-500">
+                Reviews are moderated by our clinic coordinator before public display.
+              </p>
+              {revStatus === 'submitted' ? (
+                <div className="mt-4 flex items-center gap-2 rounded-lg bg-teal-50 p-4 text-sm text-teal-800">
+                  <CheckCircle2 className="h-5 w-5 text-teal-600" />
+                  <span>Thank you! Your review has been saved and queued for admin approval.</span>
+                </div>
+              ) : (
+                <div className="mt-4 grid gap-4 sm:grid-cols-2">
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">Your Name</label>
+                    <input
+                      type="text"
+                      required
+                      value={revName}
+                      onChange={(e) => setRevName(e.target.value)}
+                      placeholder="e.g., Ayesha M."
+                      className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                    />
                   </div>
-                ))}
-              </div>
-            </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">City / Country</label>
+                    <input
+                      type="text"
+                      value={revLocation}
+                      onChange={(e) => setRevLocation(e.target.value)}
+                      placeholder="e.g., Dubai, UAE"
+                      className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">Service Visited</label>
+                    <select
+                      value={revService}
+                      onChange={(e) => setRevService(e.target.value)}
+                      className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                    >
+                      {services.map((s) => (
+                        <option key={s.id} value={s.title}>
+                          {s.title}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-slate-700">Rating</label>
+                    <select
+                      value={revRating}
+                      onChange={(e) => setRevRating(Number(e.target.value))}
+                      className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                    >
+                      {[5, 4, 3, 2, 1].map((n) => (
+                        <option key={n} value={n}>
+                          {n} Stars
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div className="sm:col-span-2">
+                    <label className="block text-xs font-semibold text-slate-700">Your Experience</label>
+                    <textarea
+                      required
+                      rows={3}
+                      value={revComment}
+                      onChange={(e) => setRevComment(e.target.value)}
+                      placeholder="Share how your visit or consultation went..."
+                      className="mt-1 w-full rounded-lg border border-slate-200 px-3 py-2 text-sm focus:border-teal-600 focus:outline-none"
+                    />
+                  </div>
+                  {revStatus === 'error' && (
+                    <p className="text-xs font-medium text-rose-600 sm:col-span-2">{revError}</p>
+                  )}
+                  <div className="sm:col-span-2">
+                    <button
+                      type="submit"
+                      disabled={revStatus === 'submitting'}
+                      className="rounded-lg bg-[#0D9488] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-700 disabled:opacity-60"
+                    >
+                      {revStatus === 'submitting' ? 'Submitting...' : 'Submit for Approval'}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </form>
+          )}
 
-            <div className="lg:col-span-7 space-y-5">
-              <p className="text-xs font-semibold uppercase tracking-widest text-[#A67F17]">Client Outcomes</p>
-              {TESTIMONIALS.map((t) => (
-                <blockquote key={t.id} className="bg-slate-50 border border-slate-200 rounded-xl p-6">
-                  <p className="text-sm text-slate-700 leading-relaxed">“{t.quote}”</p>
-                  <footer className="mt-4 flex items-center justify-between text-xs">
-                    <div>
-                      <span className="font-bold text-[#0B192C]">{t.name}</span>
-                      <span className="text-slate-500"> · {t.role}</span>
+          <div className="mt-10 grid gap-6 md:grid-cols-2 lg:grid-cols-4">
+            {reviews.slice(0, 4).map((rev) => (
+              <article
+                key={rev.id}
+                className="flex flex-col justify-between rounded-2xl border border-slate-200 bg-white p-6"
+              >
+                <div>
+                  <div className="flex items-center justify-between">
+                    <div className="flex items-center gap-0.5 text-amber-500">
+                      {Array.from({ length: rev.rating }).map((_, idx) => (
+                        <Star key={idx} className="h-4 w-4 fill-current" />
+                      ))}
                     </div>
-                    <span className="text-slate-500 font-medium">{t.organization}</span>
-                  </footer>
-                </blockquote>
-              ))}
-            </div>
+                    <span className="font-mono text-[11px] text-slate-400 tabular-nums">
+                      {rev.reviewDate}
+                    </span>
+                  </div>
+                  <p className="mt-4 text-sm leading-relaxed text-slate-600">“{rev.comment}”</p>
+                </div>
+                <div className="mt-5 border-t border-slate-100 pt-4">
+                  <p className="text-sm font-bold text-[#0B1F3A]">{rev.patientName}</p>
+                  <p className="text-xs text-slate-500">
+                    {rev.serviceName} · {rev.patientLocation}
+                  </p>
+                </div>
+              </article>
+            ))}
           </div>
         </div>
       </section>
 
-      {/* Final Call-to-Action */}
-      <section className="bg-[#0B192C] text-white py-14 border-t border-slate-800">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col md:flex-row items-start md:items-center justify-between gap-6">
-          <div>
-            <h2 className="font-serif text-2xl sm:text-3xl font-bold">
-              List Your Property or Request a Private Portfolio Briefing
-            </h2>
-            <p className="mt-2 text-sm text-slate-300 max-w-2xl">
-              Partner with EstatePro’s licensed advisors in Lahore, Karachi, Islamabad, Dubai, and London.
-            </p>
+      {/* 7. Frequently Asked Questions */}
+      <section className="mx-auto max-w-4xl px-4 py-16 sm:px-6 lg:px-8">
+        <div className="text-center">
+          <p className="text-xs font-semibold tracking-wider text-teal-700 uppercase">
+            Patient Guidance
+          </p>
+          <h2 className="mt-2 font-serif text-3xl font-semibold text-[#0B1F3A]">
+            Frequently Asked Questions
+          </h2>
+        </div>
+
+        <div className="mt-10 divide-y divide-slate-200 rounded-2xl border border-slate-200 bg-white">
+          {FAQS.map((faq, idx) => {
+            const isOpen = openFaq === idx;
+            return (
+              <div key={faq.q} className="p-5 sm:px-6">
+                <button
+                  type="button"
+                  onClick={() => setOpenFaq(isOpen ? null : idx)}
+                  className="flex w-full items-center justify-between gap-4 text-left"
+                >
+                  <span className="text-sm font-semibold text-[#0B1F3A] sm:text-base">{faq.q}</span>
+                  <ChevronDown
+                    className={`h-4 w-4 shrink-0 text-slate-500 transition-transform ${
+                      isOpen ? 'rotate-180 text-teal-600' : ''
+                    }`}
+                  />
+                </button>
+                {isOpen && <p className="mt-3 text-sm leading-relaxed text-slate-600">{faq.a}</p>}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 8. Contact & Location + Newsletter */}
+      <section className="border-t border-slate-100 bg-slate-50/70 py-16 lg:py-20">
+        <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
+          <div className="grid gap-10 lg:grid-cols-12 lg:items-center">
+            <div className="lg:col-span-5">
+              <p className="text-xs font-semibold tracking-wider text-teal-700 uppercase">
+                Visit Our Clinic
+              </p>
+              <h2 className="mt-2 font-serif text-3xl font-semibold text-[#0B1F3A]">
+                {settings?.city || 'Dubai'} Medical &amp; Dental Center
+              </h2>
+              <p className="mt-3 text-sm text-slate-600">
+                {settings?.address || 'Building 42, Al Razi Street, Dubai Healthcare City'},{' '}
+                {settings?.country || 'United Arab Emirates'}
+              </p>
+              <div className="mt-6 space-y-3 text-sm text-slate-700">
+                <div className="flex items-center gap-2.5">
+                  <PhoneCall className="h-4 w-4 text-teal-600" />
+                  <span className="tabular-nums">
+                    Reception: {settings?.primaryPhone || '+971 4 555 0190'}
+                  </span>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <Clock className="h-4 w-4 text-teal-600" />
+                  <span>{settings?.openingHours || 'Mon – Sat · 08:30 AM – 09:00 PM'}</span>
+                </div>
+                <div className="flex items-center gap-2.5">
+                  <Stethoscope className="h-4 w-4 text-teal-600" />
+                  <span>{settings?.email || 'care@medicarepro-clinic.example'}</span>
+                </div>
+              </div>
+
+              <div className="mt-7 flex flex-wrap gap-3">
+                <button
+                  type="button"
+                  onClick={() => navigate('/appointments')}
+                  className="rounded-lg bg-[#0D9488] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-teal-700"
+                >
+                  Book Visit
+                </button>
+                <button
+                  type="button"
+                  onClick={() => navigate('/contact')}
+                  className="rounded-lg border border-slate-300 bg-white px-5 py-2.5 text-sm font-semibold text-[#0B1F3A] transition hover:bg-slate-50"
+                >
+                  Full Contact Details
+                </button>
+              </div>
+            </div>
+
+            <div className="lg:col-span-7">
+              <ClinicMap
+                clinicName={settings?.clinicName || 'MediCare Pro'}
+                address={settings?.address || 'Building 42, Al Razi Street, Dubai Healthcare City'}
+                city={settings?.city || 'Dubai'}
+                country={settings?.country || 'United Arab Emirates'}
+                latitude={settings?.latitude || '25.2314'}
+                longitude={settings?.longitude || '55.3186'}
+                phone={settings?.primaryPhone || '+971 4 555 0190'}
+                quotaExceeded={quotaExceeded}
+              />
+            </div>
           </div>
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => onNavigate('/contact')}
-              className="px-5 py-3 text-sm font-semibold bg-[#C59B27] hover:bg-[#b58c1f] text-[#0B192C] rounded-md transition-colors cursor-pointer whitespace-nowrap"
-            >
-              Speak With an Advisor
-            </button>
-            <button
-              type="button"
-              onClick={() => onNavigate('/dashboard/agent')}
-              className="px-5 py-3 text-sm font-semibold border border-white/25 hover:bg-white/10 text-white rounded-md transition-colors cursor-pointer whitespace-nowrap inline-flex items-center gap-2"
-            >
-              <CheckCircle2 className="w-4 h-4 text-[#C59B27]" />
-              Agent Portal
-            </button>
+
+          {/* Newsletter Banner */}
+          <div className="mt-14 rounded-2xl bg-[#0B1F3A] p-8 text-white sm:p-10">
+            <div className="grid gap-6 lg:grid-cols-12 lg:items-center">
+              <div className="lg:col-span-7">
+                <h3 className="font-serif text-2xl font-semibold">
+                  Preventive Health Guides &amp; Clinic Announcements
+                </h3>
+                <p className="mt-1.5 text-sm text-slate-300">
+                  Receive seasonal dental checkup reminders, screening tips, and specialist updates.
+                </p>
+              </div>
+              <form
+                onSubmit={handleNewsletter}
+                className="flex flex-col gap-2.5 sm:flex-row lg:col-span-5"
+              >
+                <div className="relative flex-1">
+                  <Mail className="pointer-events-none absolute top-1/2 left-3.5 h-4 w-4 -translate-y-1/2 text-slate-400" />
+                  <input
+                    type="email"
+                    required
+                    value={newsletterEmail}
+                    onChange={(e) => setNewsletterEmail(e.target.value)}
+                    placeholder="Enter your email address"
+                    className="w-full rounded-lg border border-white/15 bg-white/10 py-3 pr-4 pl-10 text-sm text-white placeholder:text-slate-400 focus:border-teal-400 focus:outline-none"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={newsletterState === 'submitting'}
+                  className="shrink-0 rounded-lg bg-[#0D9488] px-5 py-3 text-sm font-semibold text-white transition hover:bg-teal-500 disabled:opacity-60"
+                >
+                  {newsletterState === 'submitting' ? 'Subscribing...' : 'Subscribe'}
+                </button>
+              </form>
+              {newsletterMsg && (
+                <p
+                  className={`text-xs lg:col-span-12 ${
+                    newsletterState === 'error' ? 'text-rose-300' : 'text-teal-300'
+                  }`}
+                >
+                  {newsletterMsg}
+                </p>
+              )}
+            </div>
           </div>
         </div>
       </section>
     </div>
   );
-}
+};
