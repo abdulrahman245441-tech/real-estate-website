@@ -1,0 +1,6 @@
+{
+  "name": "EstatePro",
+  "description": "Luxury real estate agency and property marketplace for Pakistan, UAE, UK, and international markets.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
